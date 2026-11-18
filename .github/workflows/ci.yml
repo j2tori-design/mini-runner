@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 테스트 (Docker 격리 포함)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      # 실행기는 --pull never로 동작하므로 이미지를 미리 받아 둔다
+      - name: 실행 이미지 준비
+        run: docker pull python:3.12-alpine
+      - name: 단위·통합·Docker 격리 테스트
+        run: |
+          chmod +x gradlew
+          ./gradlew test --no-daemon | tee test-output.log
+      - name: 측정값을 요약에 기록
+        if: always()
+        run: |
+          echo "### 실행기 측정값 (GitHub Actions ubuntu-latest)" >> "$GITHUB_STEP_SUMMARY"
+          grep -h "\[measure\]" test-output.log | sed 's/^ *//; s/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+          echo "### 테스트 결과" >> "$GITHUB_STEP_SUMMARY"
+          grep -cE " PASSED$" test-output.log | sed 's/^/- PASSED: /' >> "$GITHUB_STEP_SUMMARY" || true
+          grep -cE " SKIPPED$" test-output.log | sed 's/^/- SKIPPED: /' >> "$GITHUB_STEP_SUMMARY" || true
+      - name: 남은 컨테이너가 없는지 확인
+        run: test -z "$(docker ps -aq --filter name=runner-)"
+      - name: 실패 시 테스트 리포트 업로드
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: build/reports/tests/test
