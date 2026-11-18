@@ -64,12 +64,14 @@ class DockerExecutorTest {
 
     @Test
     fun `네트워크는 차단된다`() {
+        // DNS 조회는 환경에 따라 실패하기까지 오래 걸릴 수 있어서, IP로 바로 접속을 시도한다
         val result = run(
-            "import urllib.request\nurllib.request.urlopen('http://example.com', timeout=3)\nprint('connected')",
+            "import socket\nsocket.create_connection(('1.1.1.1', 80), timeout=2)\nprint('connected')",
         )
-        assertEquals(RunStatus.RUNTIME_ERROR, result.status)
-        assertTrue("connected" !in result.stdout)
-        assertTrue(result.stderr.contains("URLError"), result.stderr)
+        val detail = "status=${result.status} stdout=${result.stdout} stderr=${result.stderr}"
+        assertTrue("connected" !in result.stdout, detail)
+        assertEquals(RunStatus.RUNTIME_ERROR, result.status, detail)
+        assertTrue(result.stderr.contains("OSError") || result.stderr.contains("unreachable"), detail)
     }
 
     @Test
